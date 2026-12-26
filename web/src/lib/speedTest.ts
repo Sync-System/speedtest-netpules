@@ -51,6 +51,8 @@ export interface RateSummary {
 }
 
 const PING_SAMPLES = 10;
+const PING_TIMEOUT_MS = 5_000;
+const MAX_CONSECUTIVE_PING_FAILURES = 3;
 
 /**
  * A single TCP connection cannot fill a high bandwidth-delay-product link:
@@ -74,8 +76,13 @@ const PING_SAMPLES = 10;
  * very little. What actually helps is cutting RTT — the ceiling scales as
  * 1/RTT — which is precisely why the measurement endpoints belong at an edge
  * PoP near the user rather than in one distant datacentre.
+ *
+ * Download stays at 5, not 6: browsers allow only 6 connections per origin
+ * over HTTP/1.1 (any self-hosted Express deploy without an H2 proxy). Six
+ * streams took all of them, so the loaded-latency probe sat queued for the
+ * whole phase and a healthy link was reported as "Severe" bufferbloat.
  */
-const DOWNLOAD_STREAMS = Number(import.meta.env.VITE_DOWNLOAD_STREAMS) || 6;
+const DOWNLOAD_STREAMS = Number(import.meta.env.VITE_DOWNLOAD_STREAMS) || 5;
 const UPLOAD_STREAMS = Number(import.meta.env.VITE_UPLOAD_STREAMS) || 4;
 
 /**
@@ -87,17 +94,20 @@ const UPLOAD_STREAMS = Number(import.meta.env.VITE_UPLOAD_STREAMS) || 4;
  */
 const DOWNLOAD_CHUNK_BYTES = 200 * 1024 * 1024; // the server's hard cap
 /**
- * Sized so a fast link doesn't drain a chunk in milliseconds and spend the
- * phase reconnecting instead of transferring.
+ * Upload requests start small and grow while the link drains them quickly, so a
+ * fast link doesn't spend the phase reconnecting.
  *
- * This was pinned at 4 MiB for a while to fit under Vercel's ~4.5 MiB request
- * body cap — anything larger was rejected before reaching the handler, so every
- * attempt failed identically and upload reported a flat, suspiciously steady
- * 0.00 Mbps. The Cloudflare Worker backend accepts 100 MiB, and 4 concurrent
- * 16 MiB uploads were verified to complete together in ~1.2s, so the cap is
- * gone. Keep this under 100 MiB if you point the client at a Cloudflare origin.
+ * The start size fits under Vercel's ~4.5 MiB request body cap. A fixed 16 MiB
+ * is rejected there before reaching the handler (413 with no CORS headers, so
+ * the browser only sees a network error) and upload reports 0.00 Mbps. Growing
+ * from a size every host accepts, and backing off when a larger one is refused,
+ * works on both Vercel and the Worker. Keep the maximum at or below half of
+ * MAX_UPLOAD_BYTES in server/app.js and worker/src/index.js.
  */
+const UPLOAD_START_BYTES = 4 * 1024 * 1024;
+const UPLOAD_MIN_BYTES = 1024 * 1024;
 const UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
+const UPLOAD_GROW_BELOW_MS = 1_000;
 
 /**
  * TCP starts slow (slow-start) and ramps toward the path's capacity. Bytes
@@ -108,6 +118,8 @@ const UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
 const WARMUP_MS = 1_800;
 const MEASURE_MS = 6_200;
 const SAMPLE_INTERVAL_MS = 150;
+/** Share of each phase spent ramping up, which the reported figure excludes. */
+export const WARMUP_FRACTION = WARMUP_MS / (WARMUP_MS + MEASURE_MS);
 
 /**
  * Averaging period for the reported range.
@@ -152,6 +164,12 @@ function getUploadPayload(): Blob {
   return uploadPayload;
 }
 
+/** `signal` plus a deadline, so one hung request can't stall its caller. */
+function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 // api.ipify.org has no IPv6 (AAAA) DNS record, so any connection to it is
 // forced over IPv4 — the only reliable way to learn the caller's IPv4
 // address on a dual-stack connection, since our own server only sees
@@ -159,7 +177,9 @@ function getUploadPayload(): Blob {
 // (X-Forwarded-For can't retroactively reveal the other family).
 async function fetchIPv4(signal?: AbortSignal): Promise<string | null> {
   try {
-    const res = await fetch("https://api.ipify.org?format=json", { signal });
+    const res = await fetch("https://api.ipify.org?format=json", {
+      signal: withTimeout(signal, 4_000),
+    });
     if (!res.ok) return null;
     const data = await res.json();
     return data.ip ?? null;
@@ -173,7 +193,10 @@ export async function fetchClientInfo(signal?: AbortSignal): Promise<ClientInfo>
     // Resolved by our own server (which sees the real client IP) rather than
     // the browser calling a third party directly — same-origin, so it can't
     // be blocked by CSP/CORS/ad-blockers the way a cross-origin fetch can.
-    fetch(`${API_BASE}/api/whoami`, { signal, cache: "no-store" }).then((res) => {
+    fetch(`${API_BASE}/api/whoami`, {
+      signal: withTimeout(signal, 10_000),
+      cache: "no-store",
+    }).then((res) => {
       if (!res.ok) throw new Error(`status ${res.status}`);
       return res.json();
     }),
@@ -205,8 +228,12 @@ export async function fetchClientInfo(signal?: AbortSignal): Promise<ClientInfo>
 async function pingOnce(signal?: AbortSignal): Promise<number> {
   const url = `${API_BASE}/api/ping?_=${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const wallStart = performance.now();
-  await fetch(url, { cache: "no-store", signal });
+  const res = await fetch(url, { cache: "no-store", signal });
+  if (!res.ok) throw new Error(`ping failed: ${res.status}`);
   const wallElapsed = performance.now() - wallStart;
+  // The timing entry is only recorded once the body has been read, even an
+  // empty 204. Without this the lookup below never finds one.
+  await res.text();
 
   const entry = performance
     .getEntriesByType("resource")
@@ -238,9 +265,23 @@ export async function measurePing(
   onSample?: (ms: number) => void,
   signal?: AbortSignal,
 ): Promise<LatencyResult> {
+  // The browser stops recording entries once its buffer (250) fills, which
+  // would silently drop pingOnce back to the less accurate wall clock after
+  // enough repeat runs on one page.
+  performance.clearResourceTimings();
+
   const samples: number[] = [];
+  let consecutiveFailures = 0;
   for (let i = 0; i < PING_SAMPLES; i++) {
-    const ms = await pingOnce(signal);
+    let ms: number;
+    try {
+      ms = await pingOnce(withTimeout(signal, PING_TIMEOUT_MS));
+      consecutiveFailures = 0;
+    } catch (err) {
+      signal?.throwIfAborted();
+      if (++consecutiveFailures >= MAX_CONSECUTIVE_PING_FAILURES) throw err;
+      continue;
+    }
     // Discard the first sample: it pays for connection setup, not RTT.
     if (i > 0) {
       samples.push(ms);
@@ -248,7 +289,7 @@ export async function measurePing(
     }
   }
 
-  if (samples.length === 0) return { pingMs: 0, jitterMs: 0, minMs: 0, maxMs: 0 };
+  if (samples.length === 0) throw new Error("no ping succeeded");
 
   // Median, not mean: a single stalled request shouldn't move the headline
   // latency figure. Jitter already reports the variability separately.
@@ -355,17 +396,21 @@ async function runTransfer(
   externalSignal: AbortSignal | undefined,
   probeLoadedLatency: boolean,
 ): Promise<TransferOutcome> {
+  externalSignal?.throwIfAborted();
   const controller = new AbortController();
   const onExternalAbort = () => controller.abort();
   externalSignal?.addEventListener("abort", onExternalAbort);
 
   let totalBytes = 0;
-  const addBytes = (n: number) => {
-    totalBytes += n;
-  };
+  // Streams whose latest attempt failed and that have moved nothing since.
+  const failing = new Set<number>();
 
   // Keep each stream busy until the phase ends.
-  const streamLoop = async () => {
+  const streamLoop = async (_: unknown, id: number) => {
+    const addBytes = (n: number) => {
+      totalBytes += n;
+      if (n > 0) failing.delete(id);
+    };
     let consecutiveFailures = 0;
     while (!controller.signal.aborted) {
       try {
@@ -373,6 +418,7 @@ async function runTransfer(
         consecutiveFailures = 0;
       } catch {
         if (controller.signal.aborted) return;
+        failing.add(id);
         // A single stream failing (reset, server hiccup) shouldn't kill the
         // whole measurement — but retrying at a flat interval turns a
         // persistent failure into a request flood that trips the server's own
@@ -488,9 +534,17 @@ async function runTransfer(
   const measuredWindowStart = windowStart;
   const measuredWindowBytes = windowStartBytes;
   const windowEnd = performance.now();
+  const connectionLost = failing.size === streamCount;
   controller.abort();
   await Promise.allSettled(streams);
   externalSignal?.removeEventListener("abort", onExternalAbort);
+  externalSignal?.throwIfAborted();
+
+  // Nothing got through at all: that's a failed test, not a 0 Mbps connection.
+  if (totalBytes <= 0) throw new Error("no data transferred");
+  // Every stream was failing when time ran out: averaging in the dead time
+  // would report a plausible but wrong speed.
+  if (connectionLost) throw new Error("connection lost during the test");
 
   const mbps =
     measuredWindowStart === null
@@ -532,13 +586,28 @@ export async function measureUpload(
   signal?: AbortSignal,
 ): Promise<TransferOutcome> {
   const payload = getUploadPayload();
+  let chunkBytes = UPLOAD_START_BYTES;
+  let maxChunkBytes = UPLOAD_CHUNK_BYTES;
 
   return runTransfer(
     UPLOAD_STREAMS,
     (streamSignal, onBytes) =>
       new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
+        const size = chunkBytes;
+        const startedAt = performance.now();
         let counted = 0;
+
+        // Un-counts bytes the socket accepted for a body the server refused,
+        // and stops sending that size in case the size is what it refused.
+        const refuse = (reason: string, tooLarge: boolean) => {
+          if (counted > 0) onBytes(-counted);
+          if (tooLarge) {
+            maxChunkBytes = Math.min(maxChunkBytes, Math.max(UPLOAD_MIN_BYTES, size / 2));
+            chunkBytes = Math.min(chunkBytes, maxChunkBytes);
+          }
+          reject(new Error(reason));
+        };
 
         const onAbort = () => xhr.abort();
         streamSignal.addEventListener("abort", onAbort);
@@ -564,9 +633,7 @@ export async function measureUpload(
           // instantly with no backoff, and the client flooded the server with
           // thousands of rejected requests while measuring zero bytes.
           if (xhr.status < 200 || xhr.status >= 300) {
-            // Un-count bytes the socket accepted for a body the server refused.
-            if (counted > 0) onBytes(-counted);
-            reject(new Error(`upload rejected: ${xhr.status}`));
+            refuse(`upload rejected: ${xhr.status}`, xhr.status === 413);
             return;
           }
           // Reconcile against what the server actually received, so a
@@ -579,11 +646,15 @@ export async function measureUpload(
           } catch {
             /* server didn't report; progress events stand */
           }
+          if (performance.now() - startedAt < UPLOAD_GROW_BELOW_MS) {
+            chunkBytes = Math.min(Math.max(chunkBytes, size * 2), maxChunkBytes);
+          }
           resolve();
         });
         xhr.addEventListener("error", () => {
           cleanup();
-          reject(new Error("upload failed"));
+          // A cross-origin 413 without CORS headers lands here, not in `load`.
+          refuse("upload failed", true);
         });
         xhr.addEventListener("abort", () => {
           cleanup();
@@ -592,7 +663,7 @@ export async function measureUpload(
 
         xhr.open("POST", `${API_BASE}/api/upload`);
         xhr.setRequestHeader("Content-Type", "application/octet-stream");
-        xhr.send(payload);
+        xhr.send(payload.slice(0, size));
       }),
     onProgress,
     signal,
@@ -603,10 +674,20 @@ export async function measureUpload(
 const HISTORY_KEY = "pulsewire.history";
 const HISTORY_LIMIT = 3;
 
+function isTestResult(value: unknown): value is TestResult {
+  const entry = value as TestResult | null;
+  return (
+    typeof entry?.timestamp === "number" &&
+    typeof entry.pingMs === "number" &&
+    typeof entry.downloadMbps === "number" &&
+    typeof entry.uploadMbps === "number"
+  );
+}
+
 export function loadHistory(): TestResult[] {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter(isTestResult) : [];
   } catch {
     return [];
   }
@@ -614,6 +695,10 @@ export function loadHistory(): TestResult[] {
 
 export function saveHistoryEntry(entry: TestResult): TestResult[] {
   const next = [entry, ...loadHistory()].slice(0, HISTORY_LIMIT);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    /* storage blocked or full; the finished result must still be shown */
+  }
   return next;
 }

@@ -28,42 +28,25 @@ function readStored(): Theme {
   }
 }
 
-/**
- * Applied outside React so the override lands during module evaluation, before
- * the first render — rather than in an effect, which runs after the browser has
- * already had a chance to paint the default.
- */
-export function applyStoredTheme() {
-  const theme = readStored();
-  const root = document.documentElement;
-  if (theme === DEFAULT_THEME) {
-    // No attribute at all in the default case: the CSS default already covers
-    // it, and writing one would only invite the two to drift apart.
-    root.removeAttribute("data-theme");
-  } else {
-    root.setAttribute("data-theme", theme);
-  }
-}
-
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(readStored);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === DEFAULT_THEME) root.removeAttribute("data-theme");
-    else root.setAttribute("data-theme", theme);
-
-    try {
-      if (theme === DEFAULT_THEME) localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, theme);
-    } catch {
-      /* storage unavailable; the choice still holds for this session */
-    }
-  }, [theme]);
+  // Starts at the default to match the pre-rendered HTML; the stored choice is
+  // read straight after. public/theme.js has already coloured the page by then.
+  const [theme, setTheme] = useState<Theme>(DEFAULT_THEME);
+  useEffect(() => setTheme(readStored()), []);
 
   const toggle = useCallback(() => {
-    setTheme((current) => (current === "dark" ? "light" : "dark"));
-  }, []);
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    const root = document.documentElement;
+    if (next === DEFAULT_THEME) root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", next);
+    try {
+      if (next === DEFAULT_THEME) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      /* storage unavailable; the choice still holds until the page reloads */
+    }
+  }, [theme]);
 
   return { theme, toggle };
 }

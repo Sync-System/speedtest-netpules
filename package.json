@@ -9,17 +9,19 @@
     "worker"
   ],
   "scripts": {
-    "dev": "concurrently -k -n server,web -c blue,cyan \"cross-env PORT=8787 npm run dev -w server\" \"cross-env PORT=5173 npm run dev -w web\"",
+    "dev": "concurrently -k -n server,web -c blue,cyan \"cross-env PORT=8787 npm run dev -w server\" \"cross-env API_PROXY=http://localhost:8787 npm run dev -w web\"",
+    "dev:live": "cross-env VITE_API_BASE_URL=https://speedtest-netpules-server.vercel.app npm run dev -w web",
     "build": "npm run build -w web",
-    "start": "npm run build && npm run start -w server",
-    "lint": "npm run lint -w web"
+    "start": "npm run build && cross-env NODE_ENV=production npm run start -w server",
+    "lint": "npm run lint -w web",
+    "test": "npm run test -w web"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",
     "cross-env": "^10.1.0"
   },
   "allowScripts": {
-    "workerd@1.20260801.1": true,
-    "esbuild@0.28.1": true
+    "workerd@1.20261217.1": true,
+    "esbuild@0.28.2": true
   }
 }

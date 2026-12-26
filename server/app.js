@@ -5,6 +5,7 @@ import compression from "compression";
 import rateLimit from "express-rate-limit";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +31,10 @@ app.use(
             styleSrc: ["'self'", "'unsafe-inline'"],
             fontSrc: ["'self'"],
             scriptSrc: ["'self'"],
+            // helmet adds this by default. Everything here is same-origin or
+            // already https, so it protects nothing, and on a plain-http
+            // self-hosted box it rewrites every asset URL to a dead https one.
+            upgradeInsecureRequests: null,
           },
         }
       : false,
@@ -50,7 +55,16 @@ app.use(
 // (We tried an allow-list keyed off ALLOWED_ORIGIN first; chasing exact
 // origin-string matches and Vercel env var propagation timing wasn't worth
 // it for an API with nothing origin-specific to protect.)
-app.use(cors({ origin: true }));
+// maxAge: cross-origin uploads are always preflighted, and browsers cache that
+// for only 5s by default, adding an extra round trip in the middle of a test.
+app.use(cors({ origin: true, maxAge: 86400 }));
+
+// Without this a cross-origin page reads zeros for requestStart/responseStart
+// and the ping falls back to wall-clock timing, which overstates latency.
+app.use("/api", (_req, res, next) => {
+  res.set("Timing-Allow-Origin", "*");
+  next();
+});
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -72,6 +86,14 @@ const testLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Each uncached lookup spends third-party quota shared by every visitor.
+const lookupLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Pre-generate a chunk of random bytes once; reuse (repeat) it to stream
 // arbitrary amounts without re-generating randomness on every request.
 const CHUNK = crypto.randomBytes(1024 * 1024); // 1 MiB
@@ -87,7 +109,7 @@ app.get("/api/ping", (_req, res) => {
   res.status(204).end();
 });
 
-const PRIVATE_IP = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|::ffff:127\.)/;
+const PRIVATE_IP = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i;
 
 // Short-lived cache: geolocation providers rate-limit hard on their free
 // tiers, and every "Test again" click would otherwise re-look-up the same IP.
@@ -96,6 +118,18 @@ const PRIVATE_IP = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|::fff
 // optimization, not something correctness depends on.
 const geoCache = new Map();
 const GEO_CACHE_TTL_MS = 10 * 60 * 1000;
+const GEO_CACHE_MAX = 5000;
+
+function cacheGeo(ip, data) {
+  // Oldest first (Map keeps insertion order), so a long-lived process doesn't
+  // hold every visitor's IP address forever.
+  for (const [oldIp, entry] of geoCache) {
+    if (entry.expiresAt > Date.now() && geoCache.size < GEO_CACHE_MAX) break;
+    geoCache.delete(oldIp);
+  }
+  geoCache.delete(ip);
+  geoCache.set(ip, { data, expiresAt: Date.now() + GEO_CACHE_TTL_MS });
+}
 
 async function lookupIpapiCo(ip, isPrivate) {
   const target = isPrivate ? "" : `${ip}/`;
@@ -114,20 +148,17 @@ async function lookupIpapiCo(ip, isPrivate) {
 
 // Fallback provider — different free-tier limits than ipapi.co, so a lookup
 // that gets rate-limited on one often still succeeds on the other.
-async function lookupIpApiCom(ip, isPrivate) {
+async function lookupIpwhoIs(ip, isPrivate) {
   if (isPrivate) throw new Error("private ip, nothing to look up");
-  const res = await fetch(
-    `http://ip-api.com/json/${ip}?fields=status,message,country,regionName,city,isp,query`,
-    { signal: AbortSignal.timeout(4000) },
-  );
-  if (!res.ok) throw new Error(`ip-api.com status ${res.status}`);
+  const res = await fetch(`https://ipwho.is/${ip}`, { signal: AbortSignal.timeout(4000) });
+  if (!res.ok) throw new Error(`ipwho.is status ${res.status}`);
   const data = await res.json();
-  if (data.status !== "success") throw new Error(data.message ?? "ip-api.com error");
+  if (!data.success) throw new Error(data.message ?? "ipwho.is error");
   return {
-    ip: data.query ?? ip,
-    isp: data.isp ?? "Unknown ISP",
+    ip: data.ip ?? ip,
+    isp: data.connection?.isp || data.connection?.org || "Unknown ISP",
     city: data.city ?? "",
-    region: data.regionName ?? "",
+    region: data.region ?? "",
     country: data.country ?? "",
   };
 }
@@ -135,20 +166,27 @@ async function lookupIpApiCom(ip, isPrivate) {
 // Resolved server-side (not from the browser) so this works regardless of
 // the page's CSP/CORS and can't be blocked by the client's own ad-blocker
 // the way a direct third-party fetch from the browser can.
-app.get("/api/whoami", async (req, res) => {
-  const ip = req.ip ?? "";
+app.get("/api/whoami", lookupLimiter, async (req, res) => {
+  // A dual-stack socket reports IPv4 clients as ::ffff:a.b.c.d.
+  const ip = (req.ip ?? "").replace(/^::ffff:(?=\d+\.)/i, "");
   const isPrivate = PRIVATE_IP.test(ip);
   res.set("Cache-Control", "no-store");
+
+  // req.ip comes from X-Forwarded-For, so it can be any string when nothing in
+  // front of us overwrites it. Don't build a lookup URL out of that.
+  if (!net.isIP(ip)) {
+    return res.json({ ip: "", isp: "Unknown ISP", city: "", region: "", country: "" });
+  }
 
   const cached = geoCache.get(ip);
   if (cached && cached.expiresAt > Date.now()) {
     return res.json(cached.data);
   }
 
-  for (const lookup of [lookupIpapiCo, lookupIpApiCom]) {
+  for (const lookup of [lookupIpapiCo, lookupIpwhoIs]) {
     try {
       const data = await lookup(ip, isPrivate);
-      geoCache.set(ip, { data, expiresAt: Date.now() + GEO_CACHE_TTL_MS });
+      cacheGeo(ip, data);
       return res.json(data);
     } catch (err) {
       console.error(`${lookup.name} failed:`, err.message);
@@ -158,49 +196,11 @@ app.get("/api/whoami", async (req, res) => {
   res.json({ ip, isp: "Unknown ISP", city: "", region: "", country: "" });
 });
 
-// Where this box itself sits, resolved once at boot and refreshed hourly —
-// used to tell the tester the truth about which server they're hitting,
-// instead of a hardcoded "Local test server" label that's only "local" from
-// the developer's point of view.
-let serverInfo = { ip: "", isp: "", city: "", region: "", country: "" };
-
-async function resolveServerInfo() {
-  try {
-    serverInfo = await lookupIpapiCo("", true);
-    if (serverInfo.isp && serverInfo.city) return;
-  } catch (err) {
-    console.error("server self-lookup (ipapi.co) failed:", err.message);
-  }
-  try {
-    const res = await fetch(
-      "http://ip-api.com/json?fields=status,message,country,regionName,city,isp,query",
-      { signal: AbortSignal.timeout(4000) },
-    );
-    const data = await res.json();
-    if (data.status === "success") {
-      serverInfo = {
-        ip: data.query ?? "",
-        isp: data.isp ?? "Unknown ISP",
-        city: data.city ?? "",
-        region: data.regionName ?? "",
-        country: data.country ?? "",
-      };
-    }
-  } catch (err) {
-    console.error("server self-lookup (ip-api.com) failed:", err.message);
-  }
-}
-// Skipped on Vercel: a serverless instance isn't guaranteed to live long
-// enough for an hourly interval to ever fire, and starting one per
-// invocation would leak timers across cold starts.
-if (!process.env.VERCEL) {
-  resolveServerInfo();
-  setInterval(resolveServerInfo, 60 * 60 * 1000);
-}
-
-app.get("/api/server-info", (_req, res) => {
+// Packet loss needs a TURN relay, which only the Worker backend can offer. An
+// empty success tells the client "not available" without a console error.
+app.get("/api/turn-creds", (_req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json(serverInfo);
+  res.status(204).end();
 });
 
 app.get("/api/download", testLimiter, (req, res) => {
@@ -212,7 +212,9 @@ app.get("/api/download", testLimiter, (req, res) => {
   res.set({
     "Content-Type": "application/octet-stream",
     "Content-Length": bytes,
-    "Cache-Control": "no-store",
+    // no-transform: a proxy that recompresses the repeated chunk would inflate
+    // the measured speed.
+    "Cache-Control": "no-store, no-transform",
   });
 
   let sent = 0;
@@ -286,16 +288,26 @@ app.post("/api/upload", testLimiter, (req, res) => {
 // serve a missing index.html would 500 on every request instead of just
 // not offering a page that isn't this deployment's job.
 if (isProd && fs.existsSync(path.join(WEB_DIST, "index.html"))) {
-  app.use(express.static(WEB_DIST, { maxAge: "1y", index: false }));
-  app.get(/.*/, (req, res) => {
-    // This is a single-view app — "/" is the only real page. Anything else
-    // still gets the app shell (so a stray or typo'd link doesn't just
-    // dead-end) but reports 404, not 200. Serving 200 for every path is a
-    // "soft 404": search engines then treat each random URL as a distinct
-    // real page with duplicate content, which Search Console flags and
-    // which dilutes the one page's ranking instead of consolidating it.
-    const status = req.path === "/" ? 200 : 404;
-    res.status(status).sendFile(path.join(WEB_DIST, "index.html"));
+  // Only /assets filenames carry a content hash. A year on robots.txt, the
+  // sitemap, icons or ad images would leave browsers stuck on old copies.
+  app.use(
+    "/assets",
+    express.static(path.join(WEB_DIST, "assets"), { maxAge: "1y", immutable: true, index: false }),
+  );
+  // extensions: /privacy is served from privacy.html.
+  app.use(
+    express.static(WEB_DIST, {
+      extensions: ["html"],
+      setHeaders: (res, file) => {
+        res.set("Cache-Control", file.endsWith(".html") ? "no-cache" : "public, max-age=3600");
+      },
+    }),
+  );
+  // A real 404 status: answering 200 for any URL is a "soft 404", which search
+  // engines treat as endless duplicate pages.
+  app.use((req, res) => {
+    if (req.path.startsWith("/api/")) return res.status(404).json({ error: "not found" });
+    res.status(404).sendFile(path.join(WEB_DIST, "404.html"));
   });
 }
 

@@ -10,7 +10,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0866c6" />
+    <meta name="theme-color" content="#06282d" />
 
     <!-- Trimmed from a 63-char version that also duplicated the metrics list
          already in the meta description: Google truncates titles around
@@ -82,84 +82,8 @@
       }
     </script>
 
-    <!--
-      FAQPage structured data. NOTE: Google deprecated the FAQ rich result
-      (dropped SERP support, the rich-results-test tool, and Search Console
-      reporting) in May–June 2026 — this no longer produces an accordion in
-      search results, despite what an earlier version of this comment
-      claimed. Kept anyway: the markup is still valid schema.org and Google
-      says unused structured data doesn't hurt, and the real value was always
-      the indexable FAQ text underneath it — close to the only body copy on a
-      page that's otherwise a single interactive tool. Every answer here must
-      still match the visible FAQ text in Footer.tsx word-for-word: that's a
-      general content-integrity rule (Google penalizes visible-content /
-      structured-data mismatches on principle), not something done to chase
-      a rich result that no longer exists.
-    -->
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "What is a good download speed?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Roughly: 25 Mbps covers one HD stream comfortably, 100+ Mbps handles several 4K streams or a busy household, and gigabit (900+ Mbps) mainly matters for large file transfers rather than everyday browsing or video calls."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Why does upload speed matter?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Upload is what limits video calls, cloud backups, and livestreaming — it's typically far lower than download on most home connections, which is normal and expected, not a fault."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "What is ping (latency)?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "How long a signal takes to reach our server and back, in milliseconds. Lower is better — it's the number that determines whether a game or video call feels instant or laggy, independent of your Mbps."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "What is jitter?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "How much your ping varies from one moment to the next. A connection with low ping but high jitter can still cause choppy calls, because packets arrive unevenly even though the average delay looks fine."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "What does \"Under load\" (bufferbloat) mean?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Your ping measured while the connection is busy downloading or uploading, instead of idle. A big jump — say 20ms idle to 400ms loaded — means your router is queuing data instead of sending it, and is why calls can lag specifically while something else is downloading in the background."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Why do my results change each time I test?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Server load, Wi-Fi interference, other devices on your network, and your ISP's own peak-hour congestion all shift the number run to run — true of every speed test, not just this one. Treat one result as a data point, and the History section below as the more honest picture."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Is Speedtest4u free? Do I need an account?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes, and no. No sign-up, no app install, no payment — open the page and press GO."
-            }
-          }
-        ]
-      }
-    </script>
+    <!-- FAQPage structured data is generated from src/content/faq.ts at build time. -->
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

@@ -12,7 +12,7 @@ import {
   type TestResult,
 } from "./speedTest";
 import { detectDevice } from "./device";
-import { measurePacketLoss, type PacketLossResult } from "./packetLoss";
+import type { PacketLossResult } from "./packetLoss";
 
 /**
  * Weight given to each new throughput sample when updating the live readout.
@@ -29,10 +29,28 @@ function smooth(previous: number, sample: number): number {
   return previous + SAMPLE_SMOOTHING * (sample - previous);
 }
 
+/** One point on the live graph. */
+export interface TracePoint {
+  phase: "download" | "upload";
+  /** 0–1 through that phase. */
+  fraction: number;
+  mbps: number;
+}
+
+/** A failed refresh must not replace details already on screen with "Unknown". */
+function mergeClientInfo(previous: ClientInfo | null, next: ClientInfo): ClientInfo {
+  const lookupFailed = next.isp === "Unknown ISP";
+  const sameAddress = next.ip === "unavailable" || next.ip === previous?.ip;
+  return previous && lookupFailed && sameAddress ? previous : next;
+}
+
 export function useSpeedTest() {
   const [phase, setPhase] = useState<Phase>("idle");
+  const [failedPhase, setFailedPhase] = useState<Phase | null>(null);
   const [clientInfo, setClientInfo] = useState<ClientInfo | null>(null);
-  const [device] = useState<string>(() => detectDevice());
+  // These two start empty and fill in after mounting, so the first render
+  // matches the pre-rendered HTML.
+  const [device, setDevice] = useState("Detecting…");
 
   const [pingMs, setPingMs] = useState<number | null>(null);
   const [jitterMs, setJitterMs] = useState<number | null>(null);
@@ -53,16 +71,32 @@ export function useSpeedTest() {
   const [uploadFinal, setUploadFinal] = useState<RateSummary | null>(null);
   const [uploadFraction, setUploadFraction] = useState(0);
 
-  const [history, setHistory] = useState<TestResult[]>(() => loadHistory());
+  const [trace, setTrace] = useState<TracePoint[]>([]);
+
+  const [history, setHistory] = useState<TestResult[]>([]);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchClientInfo(controller.signal).then(setClientInfo);
-    return () => controller.abort();
+    setDevice(detectDevice());
+    setHistory(loadHistory());
   }, []);
 
+  const refreshClientInfo = useCallback(async (signal: AbortSignal) => {
+    const info = await fetchClientInfo(signal);
+    if (!signal.aborted) setClientInfo((previous) => mergeClientInfo(previous, info));
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshClientInfo(controller.signal);
+    return () => {
+      controller.abort();
+      abortRef.current?.abort();
+    };
+  }, [refreshClientInfo]);
+
   const reset = useCallback(() => {
+    setFailedPhase(null);
     setPingMs(null);
     setJitterMs(null);
     setLoadedPingMs(null);
@@ -74,6 +108,7 @@ export function useSpeedTest() {
     setUploadMbps(0);
     setUploadFinal(null);
     setUploadFraction(0);
+    setTrace([]);
   }, []);
 
   const runTest = useCallback(async () => {
@@ -83,17 +118,23 @@ export function useSpeedTest() {
 
     reset();
     // Refresh in the background; don't block the test on it.
-    fetchClientInfo(controller.signal).then(setClientInfo).catch(() => {});
+    void refreshClientInfo(controller.signal);
 
+    let current: Phase = "ping";
     try {
-      setPhase("ping");
+      setPhase(current);
       const { pingMs: p, jitterMs: j } = await measurePing(undefined, controller.signal);
       setPingMs(p);
       setJitterMs(j);
 
-      setPhase("download");
+      current = "download";
+      setPhase(current);
+      let live = 0;
       const dl = await measureDownload((instant, fraction) => {
-        setDownloadMbps((prev) => smooth(prev, instant));
+        live = smooth(live, instant);
+        const mbps = live;
+        setDownloadMbps(mbps);
+        setTrace((points) => [...points, { phase: "download", fraction, mbps }]);
         setDownloadFraction(fraction);
       }, controller.signal);
       setDownloadFinal(dl);
@@ -110,9 +151,14 @@ export function useSpeedTest() {
         setLoadedPingFailed(true);
       }
 
-      setPhase("upload");
+      current = "upload";
+      setPhase(current);
+      live = 0;
       const ul = await measureUpload((instant, fraction) => {
-        setUploadMbps((prev) => smooth(prev, instant));
+        live = smooth(live, instant);
+        const mbps = live;
+        setUploadMbps(mbps);
+        setTrace((points) => [...points, { phase: "upload", fraction, mbps }]);
         setUploadFraction(fraction);
       }, controller.signal);
       setUploadFinal(ul);
@@ -126,7 +172,13 @@ export function useSpeedTest() {
       // were still saturating the pipe would measure our own test, not the
       // connection. Never awaited into the critical path, and it resolves to
       // null rather than throwing, so it cannot fail the run.
-      measurePacketLoss(controller.signal).then(setPacketLoss).catch(() => {});
+      // Loaded on demand: it's a sizeable library that the page itself never needs.
+      import("./packetLoss")
+        .then(({ measurePacketLoss }) => measurePacketLoss(controller.signal))
+        .then((loss) => {
+          if (!controller.signal.aborted) setPacketLoss(loss);
+        })
+        .catch(() => {});
       setHistory(
         saveHistoryEntry({
           timestamp: Date.now(),
@@ -138,15 +190,17 @@ export function useSpeedTest() {
         }),
       );
     } catch (err) {
-      if ((err as Error)?.name !== "AbortError") {
+      if (!controller.signal.aborted) {
         console.error("Speed test failed", err);
+        setFailedPhase(current);
         setPhase("idle");
       }
     }
-  }, [reset]);
+  }, [reset, refreshClientInfo]);
 
   return {
     phase,
+    failedPhase,
     clientInfo,
     device,
     pingMs,
@@ -160,6 +214,7 @@ export function useSpeedTest() {
     uploadMbps,
     uploadFinal,
     uploadFraction,
+    trace,
     history,
     runTest,
     isRunning: phase !== "idle" && phase !== "done",
