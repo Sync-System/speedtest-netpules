@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "preact/hooks";
 
 /**
  * Dark is the product's default, not an inherited OS preference — so this is
@@ -30,7 +30,7 @@ function readStored(): Theme {
 
 export function useTheme() {
   // Starts at the default to match the pre-rendered HTML; the stored choice is
-  // read straight after. public/theme.js has already coloured the page by then.
+  // read straight after. The script in index.html has already coloured the page.
   const [theme, setTheme] = useState<Theme>(DEFAULT_THEME);
   useEffect(() => setTheme(readStored()), []);
 
@@ -40,6 +40,9 @@ export function useTheme() {
     const root = document.documentElement;
     if (next === DEFAULT_THEME) root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", next);
+    // The browser's own bar on phones.
+    const bar = document.querySelector<HTMLMetaElement>("meta[name=theme-color]");
+    if (bar) bar.content = getComputedStyle(document.body).backgroundColor;
     try {
       if (next === DEFAULT_THEME) localStorage.removeItem(STORAGE_KEY);
       else localStorage.setItem(STORAGE_KEY, next);

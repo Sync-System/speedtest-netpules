@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
   fetchClientInfo,
+  InterruptedError,
   loadHistory,
   measureDownload,
   measurePing,
@@ -13,6 +14,16 @@ import {
 } from "./speedTest";
 import { detectDevice } from "./device";
 import type { PacketLossResult } from "./packetLoss";
+
+declare global {
+  interface Window {
+    /** Set by index.html when GO was tapped before this code had loaded. */
+    goTapped?: boolean;
+  }
+}
+
+/** The part of the test that failed, or "interrupted" if the phone slept. */
+export type Failure = "ping" | "download" | "upload" | "interrupted";
 
 /**
  * Weight given to each new throughput sample when updating the live readout.
@@ -46,7 +57,7 @@ function mergeClientInfo(previous: ClientInfo | null, next: ClientInfo): ClientI
 
 export function useSpeedTest() {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [failedPhase, setFailedPhase] = useState<Phase | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [clientInfo, setClientInfo] = useState<ClientInfo | null>(null);
   // These two start empty and fill in after mounting, so the first render
   // matches the pre-rendered HTML.
@@ -96,7 +107,7 @@ export function useSpeedTest() {
   }, [refreshClientInfo]);
 
   const reset = useCallback(() => {
-    setFailedPhase(null);
+    setFailure(null);
     setPingMs(null);
     setJitterMs(null);
     setLoadedPingMs(null);
@@ -120,7 +131,7 @@ export function useSpeedTest() {
     // Refresh in the background; don't block the test on it.
     void refreshClientInfo(controller.signal);
 
-    let current: Phase = "ping";
+    let current: "ping" | "download" | "upload" = "ping";
     try {
       setPhase(current);
       const { pingMs: p, jitterMs: j } = await measurePing(undefined, controller.signal);
@@ -192,15 +203,19 @@ export function useSpeedTest() {
     } catch (err) {
       if (!controller.signal.aborted) {
         console.error("Speed test failed", err);
-        setFailedPhase(current);
+        setFailure(err instanceof InterruptedError ? "interrupted" : current);
         setPhase("idle");
       }
     }
   }, [reset, refreshClientInfo]);
 
+  useEffect(() => {
+    if (window.goTapped) void runTest();
+  }, [runTest]);
+
   return {
     phase,
-    failedPhase,
+    failure,
     clientInfo,
     device,
     pingMs,

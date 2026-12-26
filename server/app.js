@@ -30,7 +30,9 @@ app.use(
             imgSrc: ["'self'", "data:"],
             styleSrc: ["'self'", "'unsafe-inline'"],
             fontSrc: ["'self'"],
-            scriptSrc: ["'self'"],
+            // The hash is the inline script in web/index.html; a test keeps the
+            // two in step.
+            scriptSrc: ["'self'", "'sha256-7jFlqjh/Na98zVvGkX2otgV5VSR502r6VGZtgTiASwo='"],
             // helmet adds this by default. Everything here is same-origin or
             // already https, so it protects nothing, and on a plain-http
             // self-hosted box it rewrites every asset URL to a dead https one.

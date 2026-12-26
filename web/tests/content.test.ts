@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
 import { expect, test } from "vitest";
 import { GUIDE_LINKS, INFO_LINKS } from "../src/content/links";
 import { GUIDES, INFO, PAGES } from "../src/content/pages";
@@ -32,6 +34,14 @@ test("the home page is real HTML without JavaScript", () => {
   expect(html).toContain("<h1");
   expect(html).toContain('"@type":"FAQPage"');
   expect(html.replace(/<[^>]*>/g, " ").split(/\s+/).length).toBeGreaterThan(300);
+});
+
+test("both security policies allow the script in index.html", () => {
+  const read = (path: string) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
+  const script = read("../index.html").match(/<script>([^]*?)<\/script>/)![1];
+  const hash = `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
+  expect(read("../public/_headers")).toContain(hash);
+  expect(read("../../server/app.js")).toContain(hash);
 });
 
 test("the 404 page is not indexed", () => {

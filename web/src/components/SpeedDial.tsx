@@ -1,14 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef } from "preact/hooks";
 import { useAnimatedNumber } from "../lib/useAnimatedNumber";
 import { formatRate } from "../lib/format";
 
-const SIZE = 400;
-const CENTER = SIZE / 2;
+// In the drawing's own units, which are 400 to the gauge's width. The figures
+// are part of the drawing, so everything scales together on any screen.
+const CENTER = 200;
 const RADIUS = 158;
 const STROKE = 24;
 const PROGRESS_RADIUS = 180;
 const LABEL_RADIUS = 124;
-const NEEDLE_LENGTH = 106; // stops short of the tick labels
+const NEEDLE_LENGTH = 98; // stops short of the tick labels
 // Ends 30° below horizontal: any lower and the needle crosses the figure
 // underneath it at 0 and 1000.
 const START_ANGLE = -210; // degrees
@@ -68,115 +69,114 @@ export function SpeedDial({ value, label, accent, mode, progress, status, onStar
   const hasReading = mode !== "idle" && animatedValue > MIN_MBPS;
 
   return (
-    <div className="relative mx-auto mb-5 aspect-square w-full max-w-[21rem] sm:mb-0 sm:max-w-[26rem]">
-      {/* Decorative: the reading, unit and phase are all real text below. */}
-      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="absolute inset-0 h-full w-full" aria-hidden="true">
-        <path
-          d={arcPath(START_ANGLE, START_ANGLE + SWEEP, RADIUS)}
-          fill="none"
-          stroke="var(--muted)"
-          strokeWidth={STROKE}
-          strokeLinecap="round"
-        />
-        {hasReading && (
+    <div className="gauge mx-auto w-full max-w-[26rem]">
+      <div className="relative">
+        {/* Decorative: the status below and the results beside it are real text. */}
+        <svg viewBox="0 14 400 316" className="block w-full" text-anchor="middle" font-size="17" aria-hidden="true">
           <path
-            d={arcPath(START_ANGLE, valueAngle, RADIUS)}
+            d={arcPath(START_ANGLE, START_ANGLE + SWEEP, RADIUS)}
             fill="none"
-            stroke={accent}
-            strokeWidth={STROKE}
-            strokeLinecap="round"
+            stroke="var(--muted)"
+            stroke-width={STROKE}
+            stroke-linecap="round"
           />
-        )}
-        {mode === "running" && animatedProgress > 0.005 && (
-          <path
-            d={arcPath(START_ANGLE, progressEnd, PROGRESS_RADIUS)}
-            fill="none"
-            stroke={accent}
-            strokeWidth={3}
-            strokeLinecap="round"
-            opacity={0.6}
-          />
-        )}
-        {TICK_VALUES.map((tick) => {
-          const pos = polar(valueToAngle(tick), LABEL_RADIUS);
-          return (
-            <text
-              key={tick}
-              x={pos.x}
-              y={pos.y}
-              fill="var(--muted-foreground)"
-              fontSize="13"
-              fontWeight="500"
-              textAnchor="middle"
-              dominantBaseline="middle"
-            >
-              {tick}
-            </text>
-          );
-        })}
-        {/* Shares valueAngle with the arc, so the two can't disagree. No CSS
-            transition: the value is already eased. */}
-        {mode !== "idle" && (
-          <g transform={`rotate(${valueAngle + 90} ${CENTER} ${CENTER})`}>
-            <polygon
-              points={`${CENTER - 7},${CENTER} ${CENTER - 1.5},${CENTER - NEEDLE_LENGTH} ${CENTER + 1.5},${CENTER - NEEDLE_LENGTH} ${CENTER + 7},${CENTER}`}
-              fill="var(--foreground)"
+          {hasReading && (
+            <path
+              d={arcPath(START_ANGLE, valueAngle, RADIUS)}
+              fill="none"
+              stroke={accent}
+              stroke-width={STROKE}
+              stroke-linecap="round"
             />
-            <circle cx={CENTER} cy={CENTER} r={14} fill="var(--foreground)" />
-            <circle cx={CENTER} cy={CENTER} r={6} fill={accent} />
-          </g>
-        )}
-      </svg>
+          )}
+          {mode === "running" && animatedProgress > 0.005 && (
+            <path
+              d={arcPath(START_ANGLE, progressEnd, PROGRESS_RADIUS)}
+              fill="none"
+              stroke={accent}
+              stroke-width={3}
+              stroke-linecap="round"
+              opacity={0.6}
+            />
+          )}
+          {TICK_VALUES.map((tick) => {
+            const pos = polar(valueToAngle(tick), LABEL_RADIUS);
+            return (
+              <text key={tick} x={pos.x} y={pos.y} dy="0.35em" fill="var(--muted-foreground)" font-weight="500">
+                {tick}
+              </text>
+            );
+          })}
+          {mode !== "idle" && (
+            <>
+              {/* Shares valueAngle with the arc, so the two can't disagree. No
+                  CSS transition: the value is already eased. */}
+              <g transform={`rotate(${valueAngle + 90} ${CENTER} ${CENTER})`}>
+                <polygon
+                  points={`${CENTER - 7},${CENTER} ${CENTER - 1.5},${CENTER - NEEDLE_LENGTH} ${CENTER + 1.5},${CENTER - NEEDLE_LENGTH} ${CENTER + 7},${CENTER}`}
+                  fill="var(--foreground)"
+                />
+                <circle cx={CENTER} cy={CENTER} r={14} fill="var(--foreground)" />
+                <circle cx={CENTER} cy={CENTER} r={6} fill={accent} />
+              </g>
+              <text x={CENTER} y={253} fill={accent} font-weight="600">
+                {label}
+              </text>
+              {/* tabular-nums: this redraws every frame, and proportional
+                  digits would make the figure shake sideways. */}
+              <text
+                x={CENTER}
+                y={300}
+                fill="var(--foreground)"
+                font-size="50"
+                font-weight="800"
+                className="tabular-nums tracking-tight"
+              >
+                {formatRate(animatedValue)}
+              </text>
+              <text x={CENTER} y={323} fill="var(--muted-foreground)">
+                Mbps
+              </text>
+            </>
+          )}
+        </svg>
 
-      {/* The figure sits in the gauge's open lower part, clear of the needle. */}
-      <div
-        className={`absolute inset-x-0 flex flex-col items-center text-center ${
-          mode === "idle" ? "inset-y-0 justify-center" : "top-[60%]"
-        }`}
-      >
-        {mode === "idle" ? (
-          <div className="relative h-36 w-36">
+        {/* Centred on the needle's pivot, 58.9% of the way down the drawing. */}
+        {mode === "idle" && (
+          <div className="absolute left-[30%] top-[58.9%] aspect-square w-2/5 -translate-y-1/2">
             <span
               aria-hidden="true"
               className="go-pulse-ring pointer-events-none absolute inset-0 rounded-full bg-primary"
             />
             <button
+              id="go"
               ref={buttonRef}
               onClick={onStart}
               aria-label="GO, start speed test"
-              className="relative h-full w-full rounded-full bg-primary font-heading text-4xl font-extrabold text-primary-foreground transition-transform hover:scale-105 active:scale-95"
+              className="relative h-full w-full rounded-full bg-primary text-4xl font-extrabold text-primary-foreground transition-transform hover:scale-105 active:scale-95"
             >
               GO
             </button>
           </div>
-        ) : (
-          <>
-            <span className="text-sm font-semibold leading-tight sm:text-[15px]" style={{ color: accent }}>
-              {label}
-            </span>
-            {/* tabular-nums: this re-renders every frame, and proportional
-                digits would make the figure shake sideways. */}
-            <p className="font-heading text-[2.6rem] font-extrabold leading-none tracking-tight sm:text-[3.25rem] tabular-nums">
-              {formatRate(animatedValue)}
-            </p>
-            <span className="text-sm leading-tight text-muted-foreground">Mbps</span>
-          </>
         )}
       </div>
 
-      <div className="absolute inset-x-0 -bottom-5 flex h-16 sm:bottom-0 flex-col items-center justify-end">
+      <div className="flex h-13 items-center justify-center text-center">
         {mode === "done" && (
           <button
             ref={buttonRef}
-              onClick={onStart}
-            className="mb-1 min-h-11 rounded-full bg-primary px-6 font-heading text-base font-bold text-primary-foreground transition-transform hover:scale-105 active:scale-95"
+            onClick={onStart}
+            className="min-h-11 rounded-full bg-primary px-6 text-base font-bold text-primary-foreground transition-transform hover:scale-105 active:scale-95"
           >
             Test again
           </button>
         )}
         {/* Announces phase changes only. The live figure is not announced: it
             changes every frame. */}
-        <p aria-live="polite" className={mode === "done" ? "sr-only" : "text-[15px] font-medium text-muted-foreground"}>
+        <p
+          aria-live="polite"
+          className={mode === "done" ? "sr-only" : "text-[15px] font-medium leading-snug text-muted-foreground"}
+        >
           {status}
         </p>
       </div>

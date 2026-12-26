@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { measureDownload, measurePing, measureUpload } from "../src/lib/speedTest";
+import { InterruptedError, measureDownload, measurePing, measureUpload } from "../src/lib/speedTest";
 
 const MiB = 1024 * 1024;
 
@@ -98,10 +98,40 @@ test("download reports the rate the server sent", async () => {
   }
 });
 
+test("the range includes the result, even after a short stall", async () => {
+  const start = Date.now();
+  stubDownloads(() => Date.now() - start < 4_000 || Date.now() - start > 4_400);
+  const result = await settle(measureDownload(() => {}));
+  expect(result.status).toBe("fulfilled");
+  if (result.status === "fulfilled") expect(result.value.lowMbps).toBeLessThanOrEqual(result.value.mbps);
+});
+
 test("download fails when the connection drops part-way", async () => {
   const start = Date.now();
   stubDownloads(() => Date.now() - start < 4_000);
   expect((await settle(measureDownload(() => {}))).status).toBe("rejected");
+});
+
+test("download is called off when the phone is locked part-way", async () => {
+  stubDownloads(() => true);
+  setTimeout(() => vi.setSystemTime(Date.now() + 5_000), 4_000);
+  const result = await settle(measureDownload(() => {}));
+  expect(result).toMatchObject({ status: "rejected", reason: expect.any(InterruptedError) });
+});
+
+test("download carries on in a background tab, where timers run once a second", async () => {
+  stubDownloads(() => true);
+  setTimeout(() => vi.setSystemTime(Date.now() + 1_000), 4_000);
+  expect((await settle(measureDownload(() => {}))).status).toBe("fulfilled");
+});
+
+test("ping stops waiting for a server that never answers", async () => {
+  vi.stubGlobal("fetch", (_url: string, { signal }: { signal: AbortSignal }) =>
+    new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("timed out")))),
+  );
+  const result = Promise.allSettled([measurePing()]);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect((await result)[0].status).toBe("rejected");
 });
 
 test("ping fails when the server answers with an error", async () => {

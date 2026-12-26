@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 /**
- * Eases a displayed number toward a moving target on every animation frame.
+ * Eases a displayed number toward a moving target.
  *
  * Throughput samples arrive every ~150ms and are inherently bursty, so binding
  * a gauge straight to them makes it lurch. CSS transitions can't solve this
@@ -14,34 +14,29 @@ import { useEffect, useRef, useState } from "react";
  */
 export function useAnimatedNumber(target: number, timeConstantMs = 220): number {
   const [display, setDisplay] = useState(target);
-  const state = useRef({ current: target, target });
-
-  state.current.target = target;
+  const current = useRef(target);
 
   useEffect(() => {
-    let frame = 0;
     let lastFrameAt = performance.now();
 
     const tick = (now: number) => {
-      const dt = now - lastFrameAt;
-      lastFrameAt = now;
-
-      const s = state.current;
       // Frame-rate independent: the fraction closed depends on elapsed time,
-      // so the motion looks identical at 60Hz and 120Hz.
-      const k = 1 - Math.exp(-dt / timeConstantMs);
-      s.current += (s.target - s.current) * k;
+      // so the motion looks identical at 60Hz and 120Hz. The first frame's
+      // timestamp can predate this effect, hence the floor of zero.
+      const k = 1 - Math.exp(-Math.max(now - lastFrameAt, 0) / timeConstantMs);
+      lastFrameAt = now;
+      current.current += (target - current.current) * k;
 
-      // Snap once the gap is imperceptible, so we don't render forever.
-      if (Math.abs(s.target - s.current) < 0.005) s.current = s.target;
+      // Snap once the gap is imperceptible and stop, so an idle page costs no battery.
+      if (Math.abs(target - current.current) < 0.005) current.current = target;
+      else frame = requestAnimationFrame(tick);
 
-      setDisplay(s.current);
-      frame = requestAnimationFrame(tick);
+      setDisplay(current.current);
     };
 
-    frame = requestAnimationFrame(tick);
+    let frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [timeConstantMs]);
+  }, [target, timeConstantMs]);
 
   return display;
 }

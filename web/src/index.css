@@ -1,11 +1,28 @@
 @import "tailwindcss";
-@import "@fontsource/inter/400.css";
-@import "@fontsource/inter/500.css";
-@import "@fontsource/inter/600.css";
-@import "@fontsource/inter/700.css";
-@import "@fontsource/plus-jakarta-sans/600.css";
-@import "@fontsource/plus-jakarta-sans/700.css";
-@import "@fontsource/plus-jakarta-sans/800.css";
+
+/* Phones held sideways: too short for the stacked layout, wide enough for two
+   columns. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px));
+
+/* One variable font for everything. Declared here because the package's own
+   stylesheet lists every alphabet, and the styles are part of every page. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+}
+
+/* Arial (Apple, Windows) or Roboto (Android) stretched to the measurements of
+   the font above, so text doesn't move when it arrives. */
+@font-face {
+  font-family: "Jakarta fallback";
+  src: local("Arial"), local("Roboto");
+  size-adjust: 104%;
+  ascent-override: 99.8%;
+  descent-override: 21.3%;
+  line-gap-override: 0%;
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -32,7 +49,6 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --font-sans: var(--font-sans);
-  --font-heading: var(--font-heading);
 }
 
 /* Every colour is declared once as light-dark(light, dark), and which half
@@ -41,12 +57,12 @@
    prefers-color-scheme block and again under a [data-theme] selector, means
    three places to forget when a colour changes.
 
+   The build rewrites light-dark() for phones too old to know it (see
+   build.target in vite.config.ts).
+
    `color-scheme: dark` here, not `light dark`: dark is the brand default
    rather than a preference we inherit, so it applies to everyone who hasn't
-   chosen otherwise. Because it's decided in CSS, the first paint is already
-   correct with no JavaScript involved and no flash — which a class applied by
-   a script cannot achieve, and which we can't fix with an inline snippet
-   anyway under a `script-src 'self'` CSP.
+   chosen otherwise.
 
    Download is always --primary and upload always --tertiary, in the gauge, the
    graph and the figures. Both are lightened for the dark theme because the
@@ -75,8 +91,7 @@
   --ring: light-dark(#00695e, #63e0c2);
 
   --radius: 0.75rem;
-  --font-sans: "Inter", sans-serif;
-  --font-heading: "Plus Jakarta Sans", sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Jakarta fallback", sans-serif;
 }
 
 /* An explicit choice pins color-scheme, which re-resolves every light-dark()
@@ -101,7 +116,7 @@
     opacity: 0.45;
   }
   100% {
-    transform: scale(1.6);
+    transform: scale(1.4);
     opacity: 0;
   }
 }
@@ -128,10 +143,24 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  overflow-wrap: break-word;
 }
 
-.font-heading {
-  font-family: var(--font-heading);
+/* No waiting to see whether a tap is the first half of a double-tap zoom. */
+a,
+button {
+  touch-action: manipulation;
+}
+
+/* As large as fits with the header above it and the button below it still on
+   screen. The drawing is 400 wide and 316 high, so each 1svh of height allows
+   1.26svh of width. */
+.gauge {
+  width: min(100%, max(13rem, 126svh - 14rem));
+
+  @variant short {
+    width: min(100%, max(13rem, 126svh - 8.5rem));
+  }
 }
 
 /* Long-form text on the guide and information pages. */
@@ -149,7 +178,6 @@ body {
 }
 .article h2 {
   margin-top: 2.25rem;
-  font-family: var(--font-heading);
   font-size: 1.5rem;
   font-weight: 700;
   line-height: 1.25;
@@ -172,12 +200,12 @@ body {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.article .table {
+.article .table-scroll {
   overflow-x: auto;
 }
 .article table {
   width: 100%;
-  font-size: 1rem;
+  font-size: 0.9375rem;
   text-align: left;
 }
 .article th,
@@ -185,6 +213,9 @@ body {
   border-bottom: 1px solid var(--border);
   padding: 0.6rem 0.75rem 0.6rem 0;
   vertical-align: top;
+}
+.article tr > :last-child {
+  padding-right: 0;
 }
 .article th {
   color: var(--muted-foreground);
@@ -197,9 +228,13 @@ body {
 }
 .article .hub li {
   border-top: 1px solid var(--border);
-  padding: 1.25rem 0;
+  padding: 0.75rem 0 1.25rem;
   margin: 0;
 }
 .article .hub h2 {
-  margin: 0 0 0.25rem;
+  margin: 0;
+}
+.article .hub a {
+  display: block;
+  padding: 0.5rem 0;
 }
