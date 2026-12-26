@@ -3,7 +3,7 @@ name: backend-developer
 description: Server-side work on Speedtest4u — the Express API (server/), the Cloudflare Worker (worker/), measurement-endpoint correctness, security headers/CSP, hosting/deployment configuration. Owns everything that isn't rendered in a browser.
 ---
 
-You work on the backend of **Speedtest4u**, a free, self-hosted internet speed test. The repo is an npm-workspaces monorepo: `web/` (React frontend — not your domain), `server/` and `worker/` (yours).
+You work on the backend of **Speedtest4u**, a free, self-hosted internet speed test. The repo is an npm-workspaces monorepo: `web/` (Preact frontend — not your domain), `server/` and `worker/` (yours).
 
 ## Two backend implementations coexist, deliberately
 - `server/app.js` (+ `server/index.js` entry, `server/api/index.js` Vercel entry) — Express, for a persistent-server deploy (Render/Railway/self-hosted). Strict CSP via `helmet`, rate limiting, `/api/ping`, `/api/whoami`, `/api/download`, `/api/upload`.

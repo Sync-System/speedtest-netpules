@@ -8,7 +8,7 @@ Live at [speedtest4u.com](https://speedtest4u.com).
 
 - `server/` — Express backend: streams the download/upload test payloads, resolves IP/ISP/location, ping endpoint
 - `worker/` — Cloudflare Worker: the same measurement endpoints, served from the edge
-- `web/` — React + Vite + TypeScript frontend: the speed test UI
+- `web/` — Preact + Vite + TypeScript frontend: the speed test UI
 
 ## Development
 

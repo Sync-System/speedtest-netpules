@@ -10,14 +10,14 @@ function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="break-words text-[15px] font-semibold">{value}</dd>
+      <dd className="text-[15px] font-semibold">{value}</dd>
     </div>
   );
 }
 
 export function ConnectionInfo({ clientInfo, device }: { clientInfo: ClientInfo | null; device: string }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-border py-5 sm:grid-cols-4">
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-x-6 gap-y-4 border-y border-border py-5 sm:grid-cols-4">
       <Field label="Provider" value={clientInfo?.isp ?? "Detecting…"} />
       <Field label="Your IP address" value={clientInfo?.ip ?? "Detecting…"} />
       <Field label="Location (approximate)" value={formatLocation(clientInfo)} />

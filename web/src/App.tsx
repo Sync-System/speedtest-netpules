@@ -7,7 +7,7 @@ import { Verdicts } from "./components/Verdicts";
 import { History } from "./components/History";
 import { Faq, Footer } from "./components/Footer";
 import { AdSlot } from "./components/AdSlot";
-import { useSpeedTest } from "./lib/useSpeedTest";
+import { useSpeedTest, type Failure } from "./lib/useSpeedTest";
 
 const STATUS_TEXT: Record<string, string> = {
   idle: "Takes about 20 seconds",
@@ -17,10 +17,11 @@ const STATUS_TEXT: Record<string, string> = {
   done: "Test complete",
 };
 
-const FAILED_TEXT: Record<string, string> = {
+const FAILED_TEXT: Record<Failure, string> = {
   ping: "Can't reach the test server. Try again.",
   download: "Download test failed. Try again.",
   upload: "Upload test failed. Try again.",
+  interrupted: "The test was interrupted. Keep this page open and try again.",
 };
 
 function App() {
@@ -32,22 +33,22 @@ function App() {
     <div id="top" className="flex min-h-screen w-full flex-col bg-background">
       <ClassicHeader />
 
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-5 pb-12 pt-2 sm:px-8 lg:pt-6">
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-5 pb-12 pt-2 sm:px-8 lg:pt-6 short:pt-0">
         <h1 className="sr-only">Free Internet Speed Test — Download, Upload, Ping & Jitter</h1>
 
         {/* Every figure has its place from the start, so nothing on the page
             moves when a test begins or finishes. */}
-        <div className="grid items-center gap-8 lg:grid-cols-2 lg:gap-14">
+        <div className="grid items-center gap-8 lg:grid-cols-2 lg:gap-14 short:grid-cols-2 short:items-start short:gap-6">
           <SpeedDial
             mode={mode}
             value={uploading ? t.uploadMbps : t.downloadMbps}
             label={uploading ? "Upload" : "Download"}
             accent={uploading ? "var(--tertiary)" : "var(--primary)"}
             progress={uploading ? t.uploadFraction : t.phase === "download" ? t.downloadFraction : 0}
-            status={t.failedPhase ? FAILED_TEXT[t.failedPhase] : STATUS_TEXT[t.phase]}
+            status={t.failure ? FAILED_TEXT[t.failure] : STATUS_TEXT[t.phase]}
             onStart={t.runTest}
           />
-          <div className="flex min-w-0 flex-col gap-6">
+          <div className="flex min-w-0 flex-col gap-6 short:gap-3">
             <Rates download={t.downloadFinal} upload={t.uploadFinal} />
             <SpeedGraph trace={t.trace} />
             <Delays

@@ -1,12 +1,12 @@
-import { useState } from "react";
-import { Check, Copy, Minus, X } from "lucide-react";
+import { useState } from "preact/hooks";
 import { FAR_SERVER_PING_MS, getVerdicts, type Level, type Measured } from "../lib/verdict";
 import { formatRate } from "../lib/format";
+import { Icon, type IconName } from "./Icon";
 
-const LEVEL: Record<Level, { text: string; icon: React.ReactNode; className: string }> = {
-  good: { text: "Good", icon: <Check size={18} strokeWidth={3} />, className: "bg-primary text-primary-foreground" },
-  limited: { text: "Limited", icon: <Minus size={18} strokeWidth={3} />, className: "bg-muted text-foreground" },
-  poor: { text: "Poor", icon: <X size={18} strokeWidth={3} />, className: "bg-tertiary text-tertiary-foreground" },
+const LEVEL: Record<Level, { text: string; icon: IconName; className: string }> = {
+  good: { text: "Good", icon: "check", className: "bg-primary text-primary-foreground" },
+  limited: { text: "Limited", icon: "minus", className: "bg-muted text-foreground" },
+  poor: { text: "Poor", icon: "x", className: "bg-tertiary text-tertiary-foreground" },
 };
 
 export function Verdicts({ measured }: { measured: Measured }) {
@@ -26,12 +26,12 @@ export function Verdicts({ measured }: { measured: Measured }) {
   return (
     <section>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <h2 className="font-heading text-2xl font-bold">What this connection can handle</h2>
+        <h2 className="text-2xl font-bold">What this connection can handle</h2>
         <button
           onClick={copy}
           className="flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-[15px] font-semibold hover:bg-secondary"
         >
-          <Copy size={16} />
+          <Icon name="copy" size={16} />
           <span aria-live="polite">{copied ? "Copied" : "Copy result"}</span>
         </button>
       </div>
@@ -45,7 +45,7 @@ export function Verdicts({ measured }: { measured: Measured }) {
         {getVerdicts(measured).map(({ activity, level, note }) => (
           <li key={activity} className="flex items-start gap-3">
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${LEVEL[level].className}`}>
-              {LEVEL[level].icon}
+              <Icon name={LEVEL[level].icon} size={18} weight={3} />
             </span>
             <span>
               <span className="block font-semibold">

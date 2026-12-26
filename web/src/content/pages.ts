@@ -32,7 +32,7 @@ const guides: Page[] = [
 <p class="lead">For one or two people, 50 Mbps download and 10 Mbps upload is comfortable. A busy family home is better with 100 to 300 Mbps. Beyond that, most people won't notice the difference day to day.</p>
 <h2>What each activity needs</h2>
 <p>These are approximate figures for one device. Services change their requirements, so treat them as a guide.</p>
-<div class="table"><table>
+<div class="table-scroll"><table>
 <thead><tr><th>Activity</th><th>Download</th><th>Upload</th></tr></thead>
 <tbody>
 <tr><td>Web and email</td><td>1–5 Mbps</td><td>1 Mbps</td></tr>
@@ -78,7 +78,7 @@ const guides: Page[] = [
 <li>Connect a computer to the router with a network cable, turn its Wi-Fi off, and test again.</li>
 <li>Test once more on Wi-Fi in the room where it feels slow.</li>
 </ol>
-<div class="table"><table>
+<div class="table-scroll"><table>
 <thead><tr><th>What you see</th><th>Likely cause</th></tr></thead>
 <tbody>
 <tr><td>Cable is slow too</td><td>Your provider, modem or plan</td></tr>
@@ -116,7 +116,7 @@ const guides: Page[] = [
     body: `
 <p class="lead">Ping is delay, not speed. A faster plan rarely fixes it. The usual causes are Wi-Fi, a busy connection, or a server that is simply far away.</p>
 <h2>What counts as high</h2>
-<div class="table"><table>
+<div class="table-scroll"><table>
 <thead><tr><th>Ping</th><th>How it feels</th></tr></thead>
 <tbody>
 <tr><td>Under 30 ms</td><td>Excellent, even for competitive games</td></tr>
@@ -154,7 +154,7 @@ const guides: Page[] = [
 <p>Imagine one supermarket checkout. A large download arrives with 50 full trolleys, then your video call arrives with a single item. With one long queue, the single item waits behind all 50. A smart router opens an express lane, so small, urgent items pass quickly.</p>
 <h2>How to test for it</h2>
 <p><a href="/">Run a speed test</a> and compare <strong>Ping</strong> with <strong>Ping under load</strong>. We measure the second one while your download is running at full speed.</p>
-<div class="table"><table>
+<div class="table-scroll"><table>
 <thead><tr><th>Increase under load</th><th>What it means</th></tr></thead>
 <tbody>
 <tr><td>Under 30 ms</td><td>Good, you won't notice it</td></tr>
@@ -184,7 +184,7 @@ const guides: Page[] = [
     body: `
 <p class="lead">Internet plans are sold in megabits per second (Mbps). Download windows usually show megabytes per second (MB/s). One byte is 8 bits, so divide Mbps by 8. A 100 Mbps plan downloads at up to 12.5 MB/s.</p>
 <h2>Quick conversion</h2>
-<div class="table"><table>
+<div class="table-scroll"><table>
 <thead><tr><th>Plan</th><th>Download window</th><th>1 GB file</th><th>50 GB game</th></tr></thead>
 <tbody>
 <tr><td>10 Mbps</td><td>1.25 MB/s</td><td>13 min</td><td>11 hours</td></tr>

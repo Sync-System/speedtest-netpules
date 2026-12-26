@@ -1,6 +1,6 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
 import type { RateSummary, Stability } from "../lib/speedTest";
 import { formatRate } from "../lib/format";
+import { Icon, type IconName } from "./Icon";
 
 const STABILITY_LABEL: Record<Stability, string> = {
   "very-stable": "very steady",
@@ -9,13 +9,20 @@ const STABILITY_LABEL: Record<Stability, string> = {
   unstable: "unstable",
 };
 
-function rateDetail(summary: RateSummary): string {
+function rateDetail(summary: RateSummary) {
   // Hidden when too narrow to mean anything: "9.20–9.21" implies a precision
   // the measurement doesn't have.
   const spread = summary.highMbps - summary.lowMbps;
   const steadiness = STABILITY_LABEL[summary.stability];
   if (spread <= Math.max(summary.mbps * 0.04, 0.05)) return steadiness;
-  return `${steadiness}, ${formatRate(summary.lowMbps)}–${formatRate(summary.highMbps)}`;
+  return (
+    <>
+      {steadiness},{" "}
+      <span className="whitespace-nowrap">
+        {formatRate(summary.lowMbps)}–{formatRate(summary.highMbps)}
+      </span>
+    </>
+  );
 }
 
 function Rate({
@@ -24,7 +31,7 @@ function Rate({
   summary,
   accent,
 }: {
-  icon: React.ReactNode;
+  icon: IconName;
   label: string;
   summary: RateSummary | null;
   accent: string;
@@ -32,16 +39,17 @@ function Rate({
   return (
     <div>
       <dt className="flex items-center gap-1.5 text-[15px] font-semibold" style={{ color: accent }}>
-        {icon}
+        <Icon name={icon} size={17} weight={2.75} />
         {label}
       </dt>
       <dd>
         <span
-          className={`font-heading text-4xl font-extrabold tracking-tight sm:text-5xl ${summary ? "" : "text-border"}`}
+          className={`mr-0.5 text-4xl font-extrabold tracking-tight sm:text-5xl short:text-3xl ${summary ? "" : "text-border"}`}
         >
           {summary ? formatRate(summary.mbps) : "—"}
         </span>
-        <span className="ml-1.5 text-[15px] text-muted-foreground">Mbps</span>
+        {/* Without this space the unit could not wrap below a long figure. */}{" "}
+        <span className="text-[15px] text-muted-foreground">Mbps</span>
         <span className="block min-h-5 text-sm text-muted-foreground">{summary && rateDetail(summary)}</span>
       </dd>
     </div>
@@ -50,9 +58,9 @@ function Rate({
 
 export function Rates({ download, upload }: { download: RateSummary | null; upload: RateSummary | null }) {
   return (
-    <dl className="grid grid-cols-2 gap-4">
-      <Rate icon={<ArrowDown size={17} strokeWidth={2.75} />} label="Download" summary={download} accent="var(--primary)" />
-      <Rate icon={<ArrowUp size={17} strokeWidth={2.75} />} label="Upload" summary={upload} accent="var(--tertiary)" />
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-4">
+      <Rate icon="arrowDown" label="Download" summary={download} accent="var(--primary)" />
+      <Rate icon="arrowUp" label="Upload" summary={upload} accent="var(--tertiary)" />
     </dl>
   );
 }
@@ -75,7 +83,7 @@ function Delay({ label, value, detail }: { label: string; value: string; detail:
     <div>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd>
-        <span className={`font-heading text-xl font-bold ${value === "—" ? "text-border" : ""}`}>{value}</span>
+        <span className={`text-xl font-bold ${value === "—" ? "text-border" : ""}`}>{value}</span>
         <span className="block text-[13px] leading-snug text-muted-foreground">{detail}</span>
       </dd>
     </div>
@@ -99,7 +107,13 @@ export function Delays({ pingMs, jitterMs, loadedPingMs, loadedPingFailed, packe
   const loss = packetLoss === null ? null : formatLoss(packetLoss);
 
   return (
-    <dl className={`grid grid-cols-3 gap-4 ${loss ? "max-sm:grid-cols-2 sm:grid-cols-4" : ""}`}>
+    <dl
+      className={`grid gap-4 ${
+        loss
+          ? "grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] sm:grid-cols-4"
+          : "grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))]"
+      }`}
+    >
       <Delay label="Ping" value={ms(pingMs)} detail="response time" />
       <Delay label="Jitter" value={ms(jitterMs)} detail="ping variation" />
       <Delay

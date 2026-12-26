@@ -12,12 +12,12 @@ const PHASES = [
 /** Speed over the course of the test: download on the left half, upload on the right. */
 export function SpeedGraph({ trace }: { trace: TracePoint[] }) {
   const peak = Math.max(0, ...trace.map((point) => point.mbps));
-  const top = SCALE_STEPS.find((step) => step >= peak * 1.05) ?? peak;
+  const top = SCALE_STEPS.find((step) => step >= peak * 1.05) ?? Math.ceil(peak);
   const y = (mbps: number) => HEIGHT - (mbps / top) * HEIGHT;
 
   return (
     <figure>
-      <div className="relative h-36 overflow-hidden rounded-xl bg-secondary sm:h-44">
+      <div className="relative h-36 overflow-hidden rounded-xl bg-secondary sm:h-44 short:h-20">
         {/* Decorative: the figures beside it state the results as text. */}
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -49,9 +49,9 @@ export function SpeedGraph({ trace }: { trace: TracePoint[] }) {
                       points={points.join(" ")}
                       fill="none"
                       stroke={color}
-                      strokeWidth={3}
-                      strokeLinejoin="round"
-                      vectorEffect="non-scaling-stroke"
+                      stroke-width={3}
+                      stroke-linejoin="round"
+                      vector-effect="non-scaling-stroke"
                     />
                   </>
                 )}
@@ -69,7 +69,7 @@ export function SpeedGraph({ trace }: { trace: TracePoint[] }) {
         )}
       </div>
       <figcaption className="mt-2 text-[13px] text-muted-foreground">
-        Shaded parts are warm-up and don't count towards the result.
+        Shaded parts are warm-up, not counted.
       </figcaption>
     </figure>
   );

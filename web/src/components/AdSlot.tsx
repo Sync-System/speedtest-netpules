@@ -114,7 +114,7 @@ export function AdSlot({ format, downloadMbps = null, className = "" }: AdSlotPr
           {hasMobile && (
             <source
               media="(min-width: 640px)"
-              srcSet={creative.src}
+              srcset={creative.src}
               width={creative.width}
               height={creative.height}
             />

@@ -83,7 +83,24 @@
     </script>
 
     <!-- FAQPage structured data is generated from src/content/faq.ts at build time. -->
-    <script src="/theme.js"></script>
+
+    <!-- Runs before the first paint: applies a saved light theme, and remembers
+         a tap on GO that comes before the app has loaded. The CSP in
+         public/_headers and server/app.js allows this script by its hash, so
+         changing it means changing both; a test checks. -->
+    <script>
+      try {
+        if (localStorage.getItem("speedtest4u.theme") === "light") {
+          document.documentElement.dataset.theme = "light";
+          document.querySelector("[name=theme-color]").content = "#e8f2ef";
+        }
+      } catch {}
+      addEventListener("click", ({ target }) => {
+        if (target.id !== "go") return;
+        window.goTapped = true;
+        target.style.opacity = 0.6;
+      });
+    </script>
   </head>
   <body>
     <div id="root"></div>

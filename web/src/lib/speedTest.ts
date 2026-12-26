@@ -164,10 +164,17 @@ function getUploadPayload(): Blob {
   return uploadPayload;
 }
 
-/** `signal` plus a deadline, so one hung request can't stall its caller. */
+/**
+ * `signal` plus a deadline, so one hung request can't stall its caller. By hand
+ * because iPhones on iOS 16 and older have no AbortSignal.any().
+ */
 function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
-  const timeout = AbortSignal.timeout(ms);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  setTimeout(abort, ms);
+  signal?.addEventListener("abort", abort);
+  if (signal?.aborted) abort();
+  return controller.signal;
 }
 
 // api.ipify.org has no IPv6 (AAAA) DNS record, so any connection to it is
@@ -347,8 +354,10 @@ function summarize(headlineMbps: number, samples: number[]): {
   }
 
   const sorted = [...samples].sort((a, b) => a - b);
-  const lowMbps = percentile(sorted, 0.25);
-  const highMbps = percentile(sorted, 0.75);
+  // One very slow second can pull the average below the middle half of the
+  // samples, and a range that leaves out the result reads as a mistake.
+  const lowMbps = Math.min(percentile(sorted, 0.25), headlineMbps);
+  const highMbps = Math.max(percentile(sorted, 0.75), headlineMbps);
 
   const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
   const variance =
@@ -364,6 +373,12 @@ function summarize(headlineMbps: number, samples: number[]): {
 }
 
 type ProgressFn = (instantMbps: number, fractionDone: number) => void;
+
+/** The page was suspended part-way: the phone was locked or another app opened. */
+export class InterruptedError extends Error {}
+
+/** Longer than the 1s or so that browsers slow timers to in a background tab. */
+const SUSPENDED_AFTER_MS = 3_000;
 
 /** setTimeout that also resolves on abort, so nothing outlives its phase. */
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -447,9 +462,15 @@ async function runTransfer(
   const windowSamples: number[] = [];
   let bucketStartAt = 0;
   let bucketStartBytes = 0;
+  let interrupted = false;
+  let lastTickAt = Date.now();
 
   await new Promise<void>((resolve) => {
     const sampler = setInterval(() => {
+      // Date.now() because performance.now() can stand still while a phone sleeps.
+      interrupted = Date.now() - lastTickAt > SUSPENDED_AFTER_MS;
+      lastTickAt = Date.now();
+
       const now = performance.now();
       const elapsed = now - phaseStart;
 
@@ -524,7 +545,7 @@ async function runTransfer(
         bucketStartBytes = totalBytes;
       }
 
-      if (elapsed >= WARMUP_MS + MEASURE_MS || controller.signal.aborted) {
+      if (interrupted || elapsed >= WARMUP_MS + MEASURE_MS || controller.signal.aborted) {
         clearInterval(sampler);
         resolve();
       }
@@ -540,10 +561,11 @@ async function runTransfer(
   externalSignal?.removeEventListener("abort", onExternalAbort);
   externalSignal?.throwIfAborted();
 
+  // Averaging in the time asleep would report a plausible but wrong speed.
+  if (interrupted) throw new InterruptedError("page suspended during the test");
   // Nothing got through at all: that's a failed test, not a 0 Mbps connection.
   if (totalBytes <= 0) throw new Error("no data transferred");
-  // Every stream was failing when time ran out: averaging in the dead time
-  // would report a plausible but wrong speed.
+  // Every stream was failing when time ran out: the same problem with dead time.
   if (connectionLost) throw new Error("connection lost during the test");
 
   const mbps =
