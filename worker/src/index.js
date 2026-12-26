@@ -68,6 +68,10 @@ const CORS = {
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
   "Access-Control-Expose-Headers": "Server-Timing, Content-Length",
+  // Uploads are always preflighted; the 5s default cache adds round trips mid-test.
+  "Access-Control-Max-Age": "86400",
+  // Lets a cross-origin page read real network timings for the ping.
+  "Timing-Allow-Origin": "*",
 };
 
 function corsJson(body, init = {}) {
@@ -194,6 +198,23 @@ function handleWhoami(request) {
 }
 
 /**
+ * Cloudflare returns `{ iceServers: [{ urls, username, credential }, ...] }`,
+ * but @cloudflare/speedtest reads a flat `{ username, credential, server }` and
+ * always connects over UDP. Passing the response through unchanged left both
+ * credentials undefined, so packet loss could never be measured.
+ */
+function toEngineCreds(data) {
+  for (const entry of [data?.iceServers].flat()) {
+    if (!entry?.username || !entry.credential) continue;
+    for (const url of [entry.urls].flat()) {
+      const server = /^turn:([^?]+)\?transport=udp$/.exec(url)?.[1];
+      if (server) return { username: entry.username, credential: entry.credential, server };
+    }
+  }
+  throw new Error("no usable TURN server in response");
+}
+
+/**
  * Mints short-lived TURN credentials for the packet-loss probe.
  *
  * Packet loss can't be seen over TCP — it retransmits silently, so a lossy link
@@ -208,11 +229,11 @@ function handleWhoami(request) {
  * publish it to every visitor.
  *
  * Unconfigured is a normal state, not an error: without the secret this returns
- * 501 and the client quietly reports loss as unknown rather than failing a run.
+ * an empty 204 and the client quietly reports loss as unknown rather than failing a run.
  */
 async function handleTurnCreds(env) {
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) {
-    return corsJson({ error: "turn not configured" }, { status: 501 });
+    return new Response(null, { status: 204, headers: { "Cache-Control": "no-store", ...CORS } });
   }
 
   try {
@@ -233,7 +254,7 @@ async function handleTurnCreds(env) {
       },
     );
     if (!res.ok) throw new Error(`status ${res.status}`);
-    return corsJson(await res.json());
+    return corsJson(toEngineCreds(await res.json()));
   } catch {
     // Network failure, timeout, non-2xx, or a malformed body all land here.
     // Uncaught, any of these throws out of the fetch handler entirely — the
@@ -258,25 +279,27 @@ async function handleTurnCreds(env) {
  * common case, which is the same justification the Express side used.
  */
 const RATE_LIMIT = 1200;
+// Each call mints a billable relay credential; a real test needs exactly one.
+const TURN_RATE_LIMIT = 20;
 const RATE_WINDOW_MS = 60 * 1000;
 const rateBuckets = new Map();
 
-function isRateLimited(ip) {
+function isRateLimited(key, limit = RATE_LIMIT) {
   const now = Date.now();
   // Sweep occasionally instead of on every call, so a long-lived isolate
   // seeing many distinct IPs doesn't grow this map without bound.
   if (rateBuckets.size > 10_000) {
-    for (const [key, bucket] of rateBuckets) {
-      if (now >= bucket.resetAt) rateBuckets.delete(key);
+    for (const [oldKey, old] of rateBuckets) {
+      if (now >= old.resetAt) rateBuckets.delete(oldKey);
     }
   }
-  const bucket = rateBuckets.get(ip);
+  const bucket = rateBuckets.get(key);
   if (!bucket || now >= bucket.resetAt) {
-    rateBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
     return false;
   }
   bucket.count += 1;
-  return bucket.count > RATE_LIMIT;
+  return bucket.count > limit;
 }
 
 export default {
@@ -316,8 +339,13 @@ export default {
       case "/api/whoami":
         return handleWhoami(request);
 
-      case "/api/turn-creds":
+      case "/api/turn-creds": {
+        const ip = request.headers.get("CF-Connecting-IP") ?? "";
+        if (isRateLimited(`turn:${ip}`, TURN_RATE_LIMIT)) {
+          return corsJson({ error: "too many requests" }, { status: 429 });
+        }
         return handleTurnCreds(env);
+      }
 
       default:
         return corsJson({ error: "not found" }, { status: 404 });

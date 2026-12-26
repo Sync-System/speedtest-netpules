@@ -6,9 +6,6 @@
 @import "@fontsource/plus-jakarta-sans/600.css";
 @import "@fontsource/plus-jakarta-sans/700.css";
 @import "@fontsource/plus-jakarta-sans/800.css";
-@import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/500.css";
-@import "@fontsource/jetbrains-mono/700.css";
 
 @theme inline {
   --color-background: var(--background);
@@ -36,7 +33,6 @@
   --radius-xl: calc(var(--radius) + 4px);
   --font-sans: var(--font-sans);
   --font-heading: var(--font-heading);
-  --font-mono: var(--font-mono);
 }
 
 /* Every colour is declared once as light-dark(light, dark), and which half
@@ -52,39 +48,35 @@
    a script cannot achieve, and which we can't fix with an inline snippet
    anyway under a `script-src 'self'` CSP.
 
-   The dark half is NOT the light half inverted. The brand blue lifts from
-   #0866c6 to #4d9bff and the orange from #ff6a39 to #ff8a5f because both fail
-   contrast on a dark surface at their light values — #0866c6 on the dark card
-   measures ~2.6:1, well under the 4.5:1 floor. Surfaces are a desaturated navy
-   rather than neutral grey so the blue reads as chosen rather than as the only
-   colour present. */
+   Download is always --primary and upload always --tertiary, in the gauge, the
+   graph and the figures. Both are lightened for the dark theme because the
+   light-theme values fall below 4.5:1 on a dark surface. */
 :root {
   color-scheme: dark;
 
-  --background: light-dark(#f4f6f8, #0d1520);
-  --foreground: light-dark(#1a2530, #e8edf2);
-  --primary: light-dark(#0866c6, #4d9bff);
-  --primary-foreground: light-dark(#ffffff, #05101d);
-  --secondary: light-dark(#eef1f4, #1a2533);
-  --secondary-foreground: light-dark(#1a2530, #e8edf2);
-  --tertiary: light-dark(#ff6a39, #ff8a5f);
-  --tertiary-foreground: light-dark(#ffffff, #1c0c04);
-  --muted: light-dark(#e7ebee, #1e2a38);
-  --muted-foreground: light-dark(#64748b, #9aabbd);
-  --accent: light-dark(#eef1f4, #1a2533);
-  --accent-foreground: light-dark(#1a2530, #e8edf2);
-  --card: light-dark(#ffffff, #141d2a);
-  --card-foreground: light-dark(#1a2530, #e8edf2);
+  --background: light-dark(#e8f2ef, #06282d);
+  --foreground: light-dark(#0b2b2e, #eef8f5);
+  --primary: light-dark(#00695e, #63e0c2);
+  --primary-foreground: light-dark(#ffffff, #04211f);
+  --secondary: light-dark(#dceae6, #0f3a40);
+  --secondary-foreground: light-dark(#0b2b2e, #eef8f5);
+  --tertiary: light-dark(#bf4220, #ff9a78);
+  --tertiary-foreground: light-dark(#ffffff, #2a0d04);
+  --muted: light-dark(#d3e3df, #14444a);
+  --muted-foreground: light-dark(#48625f, #a3c1bd);
+  --accent: light-dark(#dceae6, #0f3a40);
+  --accent-foreground: light-dark(#0b2b2e, #eef8f5);
+  --card: light-dark(#ffffff, #0b333a);
+  --card-foreground: light-dark(#0b2b2e, #eef8f5);
   --destructive: light-dark(#e0392f, #ff6154);
   --destructive-foreground: light-dark(#ffffff, #1c0705);
-  --border: light-dark(#dde3e8, #27333f);
-  --input: light-dark(#dde3e8, #27333f);
-  --ring: light-dark(#0866c6, #4d9bff);
+  --border: light-dark(#c3d8d3, #1f525a);
+  --input: light-dark(#c3d8d3, #1f525a);
+  --ring: light-dark(#00695e, #63e0c2);
 
   --radius: 0.75rem;
   --font-sans: "Inter", sans-serif;
   --font-heading: "Plus Jakarta Sans", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
 }
 
 /* An explicit choice pins color-scheme, which re-resolves every light-dark()
@@ -126,6 +118,11 @@
   }
 }
 
+:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+
 body {
   margin: 0;
   background-color: var(--background);
@@ -137,6 +134,72 @@ body {
   font-family: var(--font-heading);
 }
 
-.font-mono {
-  font-family: var(--font-mono);
+/* Long-form text on the guide and information pages. */
+.article {
+  max-width: 68ch;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+.article > * + * {
+  margin-top: 1rem;
+}
+.article .lead {
+  font-size: 1.25rem;
+  line-height: 1.5;
+}
+.article h2 {
+  margin-top: 2.25rem;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.article ul,
+.article ol {
+  padding-left: 1.4rem;
+}
+.article ul {
+  list-style: disc;
+}
+.article ol {
+  list-style: decimal;
+}
+.article li + li {
+  margin-top: 0.5rem;
+}
+.article a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.article .table {
+  overflow-x: auto;
+}
+.article table {
+  width: 100%;
+  font-size: 1rem;
+  text-align: left;
+}
+.article th,
+.article td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0.75rem 0.6rem 0;
+  vertical-align: top;
+}
+.article th {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.article .hub {
+  list-style: none;
+  padding: 0;
+}
+.article .hub li {
+  border-top: 1px solid var(--border);
+  padding: 1.25rem 0;
+  margin: 0;
+}
+.article .hub h2 {
+  margin: 0 0 0.25rem;
 }

@@ -17,7 +17,7 @@ As of the last check, the live Netlify frontend still points `VITE_API_BASE_URL`
 2. `npx wrangler deploy`
 3. Update `VITE_API_BASE_URL` in Netlify's dashboard to the deployed Worker URL, then redeploy the frontend
 
-Packet-loss measurement is similarly blocked: `/api/turn-creds` correctly returns `501` until the user runs `wrangler secret put TURN_KEY_ID` / `TURN_KEY_API_TOKEN` (needs a Cloudflare TURN key from their dashboard). **That 501 is correct, intended behavior, not a bug** — the frontend degrades cleanly and just omits the packet-loss tile.
+Packet-loss measurement is similarly blocked: `/api/turn-creds` correctly returns an empty `204` until the user runs `wrangler secret put TURN_KEY_ID` / `TURN_KEY_API_TOKEN` (needs a Cloudflare TURN key from their dashboard). **That 204 is correct, intended behavior, not a bug** — the frontend degrades cleanly and just omits the packet-loss tile.
 
 When auditing this project, always check whether these are still true rather than assuming — things may have moved on since this was written.
 

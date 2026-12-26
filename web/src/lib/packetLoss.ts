@@ -73,7 +73,7 @@ export async function measurePacketLoss(signal?: AbortSignal): Promise<PacketLos
       logMeasurementApiUrl: null,
       // Our Worker, not Cloudflare's. Theirs (speed.cloudflare.com/turn-creds)
       // answers 403 to anyone off their own domain, so the default path can
-      // never work for us — verified, not assumed. Ours returns 501 until a
+      // never work for us — verified, not assumed. Ours returns an empty 204 until a
       // TURN key is configured, which surfaces here as onError and reports
       // loss as unknown.
       turnServerCredsApiUrl: `${API_BASE}/api/turn-creds`,

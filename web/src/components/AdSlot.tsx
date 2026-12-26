@@ -94,6 +94,9 @@ interface AdSlotProps {
 
 export function AdSlot({ format, downloadMbps = null, className = "" }: AdSlotProps) {
   const creative = format === "leaderboard" ? GUIDE : pickCreative(downloadMbps);
+  // The creatives have no advertiser behind them yet: their links point back at
+  // this page. Nothing is shown until an href is a real destination.
+  if (creative.href.startsWith("#")) return null;
   const hasMobile = Boolean(creative.srcMobile);
 
   return (
@@ -103,18 +106,7 @@ export function AdSlot({ format, downloadMbps = null, className = "" }: AdSlotPr
       aria-label="Advertisement"
       className={`flex w-full flex-col items-center ${className}`}
     >
-      {/* Not text-muted-foreground: this label sits directly on the page
-          background here, not on a --card — and muted-foreground against
-          --background measures only ~4.39:1 in light mode (verified against
-          the actual rendered page, not assumed from a card context), just
-          under the 4.5:1 floor for text this small. This dedicated shade
-          measures ~5.7:1 light / ~7.8:1 dark against that real background,
-          while staying close enough to muted-foreground's tone to still read
-          as secondary to the ad itself. */}
-      <span
-        className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em]"
-        style={{ color: "light-dark(#54627a, #9aabbd)" }}
-      >
+      <span className="mb-1.5 text-xs font-medium text-muted-foreground">
         Advertisement
       </span>
       <a href={creative.href} className="block max-w-full rounded-xl transition-opacity hover:opacity-90">

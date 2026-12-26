@@ -17,6 +17,8 @@
 #   - api.ipify.org: fetched directly by the browser (web/src/lib/speedTest.ts,
 #     fetchIPv4) for an IPv4 address on a dual-stack connection, not proxied
 #     through either backend.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN

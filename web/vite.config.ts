@@ -1,10 +1,34 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+// The content pages only exist as files after a build, so render them on request
+// in development.
+function contentPages(): Plugin {
+  return {
+    name: 'content-pages',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const slug = (req.url ?? '').split('?')[0].slice(1)
+        if (!/^[a-z0-9-]+$/.test(slug)) return next()
+        try {
+          const { PAGES, renderPage } = await server.ssrLoadModule('/src/prerender.tsx')
+          const page = PAGES.find((p: { slug: string }) => p.slug === slug)
+          if (!page) return next()
+          res.setHeader('Content-Type', 'text/html')
+          res.end(renderPage(page, '<link rel="stylesheet" href="/src/index.css" />'))
+        } catch (err) {
+          next(err)
+        }
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), contentPages()],
   server: {
     port: 5173,
     strictPort: true,
